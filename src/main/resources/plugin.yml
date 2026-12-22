@@ -1,0 +1,8 @@
+name: UltimaAlba
+version: '1.0'
+main: alba.UltimaAlba
+api-version: '26.3'
+commands:
+  apocalisse:
+    description: Ultima Alba
+    aliases: [apo]
