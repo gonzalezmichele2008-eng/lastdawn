@@ -36,23 +36,34 @@ class Extra implements Listener {
             new Ricetta("siringa", 1, "tessuto:2,GOLDEN_CARROT:1"),
             new Ricetta("medikit", 1, "tessuto:2,PAPER:1"),
             new Ricetta("granata", 4, "tessuto:1,GUNPOWDER:2"),
+            new Ricetta("pistola", 1, "tessuto:3,IRON_INGOT:4"),
+            new Ricetta("fucile", 1, "frammento:4,IRON_INGOT:6"),
+            new Ricetta("cannone", 1, "circuito:6,cuore:2,TNT:3"),
             new Ricetta("tuta", 1, "tessuto:3,LEATHER_CHESTPLATE:1"),
             new Ricetta("visore", 1, "tessuto:4,IRON_HELMET:1,GLOWSTONE_DUST:4"),
+            new Ricetta("elmo_assalto", 1, "frammento:4,IRON_HELMET:1"),
+            new Ricetta("corazza_assalto", 1, "frammento:6,cuore:1,IRON_CHESTPLATE:1"),
+            new Ricetta("gambali_assalto", 1, "frammento:5,IRON_LEGGINGS:1"),
+            new Ricetta("stivali_assalto", 1, "frammento:4,IRON_BOOTS:1"),
+            new Ricetta("elmo_alieno", 1, "circuito:5,cuore:1,DIAMOND_HELMET:1"),
+            new Ricetta("corazza_aliena", 1, "circuito:8,cuore:3,DIAMOND_CHESTPLATE:1"),
+            new Ricetta("gambali_alieno", 1, "circuito:6,cuore:2,DIAMOND_LEGGINGS:1"),
+            new Ricetta("stivali_alieno", 1, "circuito:5,cuore:1,DIAMOND_BOOTS:1"),
             new Ricetta("chiave_rovine", 1, "tessuto:8,IRON_INGOT:8"),
             new Ricetta("stazione", 1, "IRON_BLOCK:2,REDSTONE_BLOCK:1,tessuto:4"),
             new Ricetta("nucleo", 1, "frammento:6,IRON_BLOCK:1"),
             new Ricetta("lama", 1, "frammento:4,IRON_SWORD:1"),
-            new Ricetta("corazza", 1, "frammento:6,cuore:1,IRON_CHESTPLATE:1"),
-            new Ricetta("gambali", 1, "frammento:5,IRON_LEGGINGS:1"),
             new Ricetta("mazza", 1, "frammento:4,cuore:2,IRON_BLOCK:2"),
             new Ricetta("stivali", 1, "circuito:3,IRON_BOOTS:1"),
             new Ricetta("falce", 1, "circuito:5,cuore:2,DIAMOND_HOE:1"),
-            new Ricetta("corazza_aliena", 1, "circuito:8,cuore:3,DIAMOND_CHESTPLATE:1"),
             new Ricetta("plasma", 1, "circuito:6,LIGHTNING_ROD:1"),
             new Ricetta("radiofaro", 1, "circuito:6,REDSTONE_BLOCK:1"),
             new Ricetta("navicella", 1, "circuito:8,cuore:3,IRON_BLOCK:4"));
-    static final List<String> NUOVI = List.of("cuore", "tavolo", "diario", "visore", "corazza", "gambali",
-            "corazza_aliena", "mazza", "falce", "chiave_rovine", "navicella", "stazione");
+    static final List<String> NUOVI = List.of("cuore", "tavolo", "diario", "visore",
+            "pistola", "fucile", "cannone",
+            "elmo_assalto", "corazza_assalto", "gambali_assalto", "stivali_assalto",
+            "elmo_alieno", "corazza_aliena", "gambali_alieno", "stivali_alieno",
+            "mazza", "falce", "chiave_rovine", "navicella", "stazione");
 
     final UltimaAlba a;
     String missione;
@@ -60,6 +71,7 @@ class Extra implements Listener {
     Location meta;
     long prossimoBarile;
     final List<Location> tavoli, stazioni;
+    final Map<UUID, Long> armaCooldown = new HashMap<>();
 
     @SuppressWarnings("unchecked")
     Extra(UltimaAlba a) {
@@ -80,9 +92,17 @@ class Extra implements Listener {
             case "tavolo" -> a.oggetto(Material.SMITHING_TABLE, "tavolo", "Tavolo Apocalittico");
             case "diario" -> a.oggetto(Material.BOOK, "diario", "Diario del Sopravvissuto");
             case "visore" -> a.oggetto(Material.IRON_HELMET, "visore", "Visore notturno");
-            case "corazza" -> a.oggetto(Material.IRON_CHESTPLATE, "corazza", "Corazza del Colosso");
-            case "gambali" -> a.oggetto(Material.IRON_LEGGINGS, "gambali", "Gambali scattanti");
+            case "pistola" -> a.oggetto(Material.CROSSBOW, "pistola", "Pistola d'assalto");
+            case "fucile" -> a.oggetto(Material.BOW, "fucile", "Fucile a pompa");
+            case "cannone" -> a.oggetto(Material.FIREWORK_ROCKET, "cannone", "Cannone pesante");
+            case "elmo_assalto" -> a.oggetto(Material.IRON_HELMET, "elmo_assalto", "Elmo del Colosso");
+            case "corazza_assalto" -> a.oggetto(Material.IRON_CHESTPLATE, "corazza_assalto", "Corazza del Colosso");
+            case "gambali_assalto" -> a.oggetto(Material.IRON_LEGGINGS, "gambali_assalto", "Gambali del Colosso");
+            case "stivali_assalto" -> a.oggetto(Material.IRON_BOOTS, "stivali_assalto", "Stivali del Colosso");
+            case "elmo_alieno" -> a.oggetto(Material.DIAMOND_HELMET, "elmo_alieno", "Elmo alieno");
             case "corazza_aliena" -> a.oggetto(Material.DIAMOND_CHESTPLATE, "corazza_aliena", "Corazza aliena");
+            case "gambali_alieno" -> a.oggetto(Material.DIAMOND_LEGGINGS, "gambali_alieno", "Gambali alieni");
+            case "stivali_alieno" -> a.oggetto(Material.DIAMOND_BOOTS, "stivali_alieno", "Stivali alieni");
             case "mazza" -> a.oggetto(Material.MACE, "mazza", "Mazza sismica");
             case "falce" -> a.oggetto(Material.DIAMOND_HOE, "falce", "Falce vampirica");
             case "chiave_rovine" -> a.oggetto(Material.ENDER_EYE, "chiave_rovine", "Chiave delle Rovine");
@@ -92,7 +112,6 @@ class Extra implements Listener {
         };
     }
 
-    // ---------- dimensioni ----------
     static class Terreno extends ChunkGenerator {
         final Material sopra, sotto;
         Terreno(Material sopra, Material sotto) { this.sopra = sopra; this.sotto = sotto; }
@@ -131,7 +150,7 @@ class Extra implements Listener {
         }
         World w = mondo(dove.equals("rovine") ? "alba_rovine" : "alba_pianeta");
         Block alt = altare(w);
-        if (alt.getRelative(9, -1, 9).getType().isAir()) { // prima visita
+        if (alt.getRelative(9, -1, 9).getType().isAir()) {
             Strutture.santuario(alt, dove.equals("rovine"));
             for (int x : new int[]{-60, 60})
                 for (int z : new int[]{-60, 60}) {
@@ -178,19 +197,29 @@ class Extra implements Listener {
         Bukkit.broadcast(Component.text("Cassa in X " + b.getX() + " Y " + b.getY() + " Z " + b.getZ(), NamedTextColor.AQUA));
     }
 
-    // ---------- missioni e catastrofi ----------
     void nuovaMissione(String tipo) {
         if (a.base == null) return;
-        if (tipo == null) tipo = List.of("relitto", "laboratorio", "scorte").get(ThreadLocalRandom.current().nextInt(3));
+        List<String> pool = List.of("relitto", "laboratorio", "scorte", "nido");
+        if (tipo == null) tipo = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
         missione = tipo;
         meta = null;
-        if (tipo.equals("scorte")) tempoMissione = 1200;
-        else {
-            boolean lungo = tipo.equals("laboratorio");
-            tempoMissione = lungo ? 3600 : 1200;
-            meta = vicino(a.base, lungo ? 450 : 150, lungo ? 650 : 280);
-            if (lungo) Strutture.laboratorio(meta.getBlock());
-            else Strutture.relitto(meta.getBlock());
+        switch (tipo) {
+            case "scorte" -> tempoMissione = 1200;
+            case "laboratorio" -> {
+                tempoMissione = 3600;
+                meta = vicino(a.base, 450, 650);
+                Strutture.laboratorio(meta.getBlock());
+            }
+            case "nido" -> {
+                tempoMissione = 2400;
+                meta = vicino(a.base, 260, 420);
+                Strutture.nido(meta.getBlock());
+            }
+            default -> {
+                tempoMissione = 1200;
+                meta = vicino(a.base, 150, 280);
+                Strutture.relitto(meta.getBlock());
+            }
         }
         a.annuncia("MISSIONE: " + tipo.toUpperCase(Locale.ROOT), descrizione());
         Bukkit.broadcast(Component.text(descrizione(), NamedTextColor.GOLD));
@@ -204,12 +233,13 @@ class Extra implements Listener {
     }
 
     void completata() {
-        if (missione.equals("scorte")) a.vitaBase = Math.min(100, a.vitaBase + 25);
+        if ("scorte".equals(missione)) a.vitaBase = Math.min(100, a.vitaBase + 25);
+        int mult = "laboratorio".equals(missione) || "nido".equals(missione) ? 2 : 1;
         ItemStack premio = a.materiale(a.livello);
-        premio.setAmount(missione.equals("laboratorio") ? 8 : 4);
+        premio.setAmount(4 * mult);
         ItemStack cuore = nuovo("cuore");
-        cuore.setAmount(missione.equals("laboratorio") ? 2 : 1);
-        barile(meta != null ? meta : vicino(a.base, 3, 6), premio, cuore, new ItemStack(Material.DIAMOND, 2),
+        cuore.setAmount(mult);
+        barile(meta != null ? meta : vicino(a.base, 3, 6), premio, cuore, new ItemStack(Material.DIAMOND, 2 * mult),
                 new ItemStack(Material.GOLDEN_APPLE, 2));
         a.annuncia("Missione completata", "Ricompensa in cassa");
         missione = null;
@@ -237,19 +267,12 @@ class Extra implements Listener {
         Bukkit.getScheduler().runTaskLater(a, () -> l.getWorld().createExplosion(l, 2.5f, true, true), 30L);
     }
 
-    // ---------- ondate ----------
     void inizioOndata() {
         int n = a.ondata;
         String evento = n == 3 ? "Orda veloce" : n == 5 ? "Pioggia di meteoriti" : n == 6 ? "Buio totale"
                 : n == 7 ? "Assedio" : n % 4 == 0 ? "Mini-boss" : null;
         if (evento == null) return;
         Bukkit.broadcast(Component.text("Evento: " + evento, NamedTextColor.LIGHT_PURPLE));
-        Location lato = a.fronte(ThreadLocalRandom.current().nextInt(4));
-        for (UUID id : a.mobs) {
-            if (!(Bukkit.getEntity(id) instanceof Mob m)) continue;
-            if (n == 3) a.potenzia(m, Attribute.MOVEMENT_SPEED, 1.3);
-            if (n == 7) m.teleport(lato);
-        }
         if (n % 4 == 0) {
             EntityType[] tipi = {EntityType.HUSK, EntityType.WITHER_SKELETON, EntityType.ENDERMAN};
             Mob m = a.crea(a.fronte(ThreadLocalRandom.current().nextInt(4)), tipi[a.livello - 1]);
@@ -262,18 +285,21 @@ class Extra implements Listener {
         }
     }
 
-    // ---------- ogni secondo ----------
     void tick() {
         long t = a.orologio;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            String testa = a.id(p.getInventory().getHelmet()), petto = a.id(p.getInventory().getChestplate());
-            if ("visore".equals(testa)) effetto(p, PotionEffectType.NIGHT_VISION, 300, 0);
-            if ("corazza".equals(petto)) effetto(p, PotionEffectType.RESISTANCE, 60, 0);
+            String testa = a.id(p.getInventory().getHelmet());
+            String petto = a.id(p.getInventory().getChestplate());
+            String gambe = a.id(p.getInventory().getLeggings());
+            String piedi = a.id(p.getInventory().getBoots());
+            if ("visore".equals(testa) || "elmo_alieno".equals(testa)) effetto(p, PotionEffectType.NIGHT_VISION, 300, 0);
+            if ("corazza_assalto".equals(petto)) effetto(p, PotionEffectType.RESISTANCE, 60, 0);
             if ("corazza_aliena".equals(petto)) {
                 effetto(p, PotionEffectType.RESISTANCE, 60, 1);
                 effetto(p, PotionEffectType.FIRE_RESISTANCE, 60, 0);
             }
-            if ("gambali".equals(a.id(p.getInventory().getLeggings()))) effetto(p, PotionEffectType.SPEED, 60, 0);
+            if ("gambali_assalto".equals(gambe) || "gambali_alieno".equals(gambe)) effetto(p, PotionEffectType.SPEED, 60, 0);
+            if ("stivali_alieno".equals(piedi)) effetto(p, PotionEffectType.SLOW_FALLING, 60, 0);
             String w = p.getWorld().getName();
             if (w.startsWith("alba_")) {
                 p.getWorld().setTime(18000);
@@ -285,7 +311,7 @@ class Extra implements Listener {
         if (missione != null) {
             if (meta != null && Bukkit.getOnlinePlayers().stream().anyMatch(p -> p.getWorld().equals(meta.getWorld())
                     && p.getLocation().distanceSquared(meta) < 100)) {
-                if (missione.equals("laboratorio"))
+                if ("laboratorio".equals(missione) || "nido".equals(missione))
                     Bukkit.getOnlinePlayers().stream().filter(p -> p.getWorld().equals(meta.getWorld())
                             && p.getLocation().distanceSquared(meta) < 100).forEach(p -> guardiani(p, true, 4));
                 completata();
@@ -315,8 +341,8 @@ class Extra implements Listener {
             if (dir.lengthSquared() < 1) continue;
             dir.normalize();
             double dist = m.getLocation().distance(goal);
-            if ((a.ondata >= 3 || a.livello > 1) && preda != null && dist > 5 && dist < 12 && r.nextInt(12) == 0)
-                m.setVelocity(dir.clone().multiply(0.9).setY(0.5));
+            if ((a.ondata >= 3 || a.livello > 1) && preda != null && dist > 5 && dist < 12 && r.nextInt(14) == 0)
+                m.setVelocity(dir.clone().multiply(0.8).setY(0.45));
             if (a.durata % 2 == 0 && (a.livello > 1 || a.ondata >= 4)) {
                 float limite = a.livello == 1 ? 2f : a.livello == 2 ? 4f : 10f;
                 for (int y = 0; y <= 1; y++) {
@@ -347,7 +373,6 @@ class Extra implements Listener {
                 || (b.getWorld().getName().startsWith("alba_") && l.equals(altare(b.getWorld()).getLocation()));
     }
 
-    // ---------- diario e menu ----------
     void dono(Player p) {
         for (ItemStack i : p.getInventory().getContents())
             if ("diario".equals(a.id(i))) return;
@@ -361,17 +386,11 @@ class Extra implements Listener {
 
     void diario(Player p) {
         List<Component> pagine = new ArrayList<>(List.of(
-                pagina("GIORNO ZERO", "Difendi il generatore.\nDi giorno esplora, di notte combatti.\nDopo 8 ondate evoca il boss.\n\n/apo apre il menu."),
+                pagina("GIORNO ZERO", "Difendi il generatore.\nLe ondate arrivano a scaglioni.\nDopo 8 ondate evoca il boss.\n\n/apo apre il menu."),
                 pagina("PROGRESSO", "Livello " + a.livello + "/3\nOndata " + a.ondata + "\nGeneratore "
                         + (int) Math.ceil(a.vitaBase) + "%\n\nMissione:\n" + descrizione()),
-                pagina("IL TAVOLO", "In crafting table:\ncrafting table + 2 ferro + carbone.\nTutto il resto si crea sul Tavolo Apocalittico."),
-                pagina("DA TROVARE", "Tessuto: mob liv.1\nFrammento: liv.2\nCircuito: liv.3\nCuore: mini-boss, missioni, casse delle dimensioni."),
-                pagina("MONDI", "Chiave delle Rovine: altare degli incantesimi.\n\nNavicella: pianeta alieno, altare delle abilità e boss finale."),
-                pagina("VIAGGI", "Piazza le Stazioni dove sei stato.\nClick destro per spostarti: costa 1 perla di Ender."),
-                pagina("ABILITÀ", "Forza " + a.dato(p, "forza") + "\nVita " + a.dato(p, "vita") + "\nVelocità "
-                        + a.dato(p, "velocita") + "\nVampiro " + a.dato(p, "vampiro") + "\nScatto " + a.dato(p, "scatto")
-                        + "\nPunti " + a.dato(p, "punti") + "\n\nMenu: /apo, Abilità"),
-                pagina("INCANTESIMI", "All'altare delle Rovine:\naffilatezza, protezione, indistruttibilità, saccheggio.\n\nCosto: 5 livelli + 2 frammenti. Massimo 6.")));
+                pagina("ARMI E SET", "Pistola, Fucile, Cannone\nSet Colosso & Set Alieno\nMaestria: " + a.maestria(p)),
+                pagina("INCANTESIMI", "All'altare delle Rovine:\naffilatezza, protezione, indistruttibilità, saccheggio.\nCosto: 5 livelli + 2 frammenti.")));
         for (int i = 0; i < RICETTE.size(); i += 3) {
             StringBuilder t = new StringBuilder();
             for (Ricetta r : RICETTE.subList(i, Math.min(i + 3, RICETTE.size())))
@@ -411,7 +430,7 @@ class Extra implements Listener {
     }
 
     void ricette(UltimaAlba.Menu m, boolean crea) {
-        for (int i = 0; i < RICETTE.size(); i++) {
+        for (int i = 0; i < RICETTE.size() && i < 26; i++) {
             Ricetta r = RICETTE.get(i);
             a.bottone(m, i, a.nuovo(r.id()), r.id().replace('_', ' '), crea ? "crea " + r.id() : "",
                     ("Serve: " + r.costo().replace(":", " x").replace(",", ", ")).toLowerCase(Locale.ROOT));
@@ -470,15 +489,16 @@ class Extra implements Listener {
                 Block o = p.getLocation().getBlock().getRelative(p.getFacing(), 12);
                 if ("relitto".equals(arg)) Strutture.relitto(o);
                 else if ("laboratorio".equals(arg)) Strutture.laboratorio(o);
+                else if ("nido".equals(arg)) Strutture.nido(o);
                 else Strutture.torre(o);
             }
             case "vai" -> viaggia(p, arg == null ? "casa" : arg);
-            case "missione" -> nuovaMissione(arg != null && List.of("relitto", "laboratorio", "scorte").contains(arg) ? arg : null);
+            case "missione" -> nuovaMissione(arg != null && List.of("relitto", "laboratorio", "scorte", "nido").contains(arg) ? arg : null);
             case "tavolo" -> mostra(p, "tavolo");
             case "incanta" -> mostra(p, "incanta");
             case "potenziamenti" -> mostra(p, "potenzia");
             case "livello", "ondata" -> {
-                if (arg == null || !arg.matches("\\d")) return true;
+                if (arg == null || !arg.matches("\\d+")) return true;
                 a.pulisci();
                 if (sub.equals("livello")) {
                     a.livello = Math.max(1, Math.min(3, Integer.parseInt(arg)));
@@ -532,7 +552,6 @@ class Extra implements Listener {
         return true;
     }
 
-    // ---------- eventi ----------
     void salvaPosti() {
         a.getConfig().set("tavoli", tavoli);
         a.getConfig().set("stazioni", stazioni);
@@ -586,6 +605,59 @@ class Extra implements Listener {
         } else if ("navicella".equals(id)) {
             e.setCancelled(true);
             viaggia(p, p.getWorld().getName().equals("alba_pianeta") ? "casa" : "pianeta");
+        } else if ("pistola".equals(id) || "fucile".equals(id) || "cannone".equals(id)) {
+            e.setCancelled(true);
+            sparaArma(p, id);
+        }
+    }
+
+    private void sparaArma(Player p, String arma) {
+        long now = System.currentTimeMillis();
+        long cd = switch (arma) {
+            case "pistola" -> 350L;
+            case "fucile" -> 900L;
+            default -> 2200L;
+        };
+        if (now < armaCooldown.getOrDefault(p.getUniqueId(), 0L)) return;
+        armaCooldown.put(p.getUniqueId(), now + cd);
+
+        Vector dir = p.getLocation().getDirection().normalize();
+        Location eye = p.getEyeLocation();
+        if ("pistola".equals(arma)) {
+            p.playSound(eye, Sound.ENTITY_ARROW_SHOOT, 1.0f, 1.6f);
+            sparaRaggio(p, eye, dir, 45, 7.5 + a.maestria(p), Particle.ELECTRIC_SPARK, false);
+        } else if ("fucile".equals(arma)) {
+            p.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE, 0.6f, 1.3f);
+            for (int i = 0; i < 6; i++) {
+                Vector spread = dir.clone().add(new Vector(
+                        ThreadLocalRandom.current().nextDouble(-0.12, 0.12),
+                        ThreadLocalRandom.current().nextDouble(-0.08, 0.08),
+                        ThreadLocalRandom.current().nextDouble(-0.12, 0.12))).normalize();
+                sparaRaggio(p, eye, spread, 22, 4.5 + a.maestria(p) * 0.5, Particle.CRIT, false);
+            }
+        } else {
+            p.playSound(eye, Sound.ENTITY_WARDEN_SONIC_BOOM, 0.8f, 0.8f);
+            sparaRaggio(p, eye, dir, 50, 18.0 + a.maestria(p) * 2, Particle.SONIC_BOOM, true);
+        }
+    }
+
+    private void sparaRaggio(Player p, Location start, Vector dir, int maxDist, double dmg, Particle pt, boolean esplosivo) {
+        World w = p.getWorld();
+        for (int i = 1; i <= maxDist; i++) {
+            Location ptLoc = start.clone().add(dir.clone().multiply(i));
+            if (i % 2 == 0) w.spawnParticle(pt, ptLoc, 2, 0.04, 0.04, 0.04, 0.0);
+            Block hitBlock = ptLoc.getBlock();
+            if (hitBlock.getType().isSolid()) {
+                if (esplosivo) w.createExplosion(ptLoc, 3.2f, false, false, p);
+                break;
+            }
+            for (Entity e : w.getNearbyEntities(ptLoc, 1.1, 1.1, 1.1)) {
+                if (e instanceof LivingEntity le && !e.equals(p)) {
+                    le.damage(dmg, p);
+                    if (esplosivo) w.createExplosion(ptLoc, 3.2f, false, false, p);
+                    return;
+                }
+            }
         }
     }
 
