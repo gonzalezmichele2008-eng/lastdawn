@@ -18,18 +18,17 @@ final class Strutture {
         for (int x = -raggio; x <= raggio; x++)
             for (int z = -raggio; z <= raggio; z++) {
                 if (Math.abs(x) != raggio && Math.abs(z) != raggio) continue;
-                if (Math.abs(x) <= 1 || Math.abs(z) <= 1) continue; // ingressi
+                if (Math.abs(x) <= 1 || Math.abs(z) <= 1) continue;
                 int h = alto - ThreadLocalRandom.current().nextInt(3);
                 for (int y = 0; y < h; y++) o.getRelative(x, y, z).setType(m, false);
             }
     }
 
-    /** Aereo precipitato. */
     static void relitto(Block o) {
         box(o, -8, -1, -3, 8, -1, 3, Material.COARSE_DIRT);
         box(o, -8, 0, -3, 8, 5, 3, Material.AIR);
         for (int x = -7; x <= 7; x++) {
-            if (x == 2 || x == 3) continue; // fusoliera spezzata
+            if (x == 2 || x == 3) continue;
             box(o, x, 0, -2, x, 2, -2, Material.LIGHT_GRAY_CONCRETE);
             box(o, x, 0, 2, x, 2, 2, Material.LIGHT_GRAY_CONCRETE);
             box(o, x, 3, -1, x, 3, 1, Material.IRON_BLOCK);
@@ -41,7 +40,6 @@ final class Strutture {
         o.getRelative(-4, 0, 1).setType(Material.COBWEB);
     }
 
-    /** Laboratorio abbandonato. */
     static void laboratorio(Block o) {
         box(o, -7, -1, -7, 7, -1, 7, Material.SMOOTH_STONE);
         box(o, -7, 0, -7, 7, 6, 7, Material.AIR);
@@ -54,7 +52,14 @@ final class Strutture {
             }
     }
 
-    /** Torre di guardia diroccata. */
+    static void nido(Block o) {
+        box(o, -6, -1, -6, 6, -1, 6, Material.SCULK);
+        box(o, -6, 0, -6, 6, 5, 6, Material.AIR);
+        rovina(o, 6, 5, Material.OBSIDIAN);
+        o.getRelative(0, 0, 0).setType(Material.RESPAWN_ANCHOR);
+        o.getRelative(0, 2, 0).setType(Material.END_CRYSTAL);
+    }
+
     static void torre(Block o) {
         box(o, -3, -1, -3, 3, -1, 3, Material.CRACKED_STONE_BRICKS);
         box(o, -3, 0, -3, 3, 11, 3, Material.AIR);
@@ -64,7 +69,6 @@ final class Strutture {
         o.getRelative(-2, 7, -2).setType(Material.LANTERN);
     }
 
-    /** Santuario attorno all'altare delle dimensioni. */
     static void santuario(Block altare, boolean rovine) {
         Material pietra = rovine ? Material.POLISHED_BLACKSTONE_BRICKS : Material.PURPUR_BLOCK;
         Material colonna = rovine ? Material.CHISELED_DEEPSLATE : Material.PURPUR_PILLAR;
