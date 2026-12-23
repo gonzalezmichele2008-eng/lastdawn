@@ -8,9 +8,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.*;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Barrel;
 import org.bukkit.block.Block;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.enchantments.Enchantment;
@@ -18,12 +18,12 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
-import org.bukkit.event.entity.*;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -37,16 +37,18 @@ public class UltimaAlba extends JavaPlugin implements Listener {
     static final String[] BOSS = {"Paziente Zero", "Colosso", "Nave Madre"};
     final Set<UUID> mobs = new HashSet<>();
     final Set<UUID> caduti = new HashSet<>();
+    final Map<UUID, Location> ultimaPos = new HashMap<>();
+    final Map<UUID, Integer> tickBloccati = new HashMap<>();
+    final ArrayDeque<List<Integer>> scaglioni = new ArrayDeque<>();
     final BossBar barra = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
-    NamespacedKey idKey, mobKey;
-    int livello, ondata, secondi, totale, durata;
+    NamespacedKey idKey, mobKey, specKey;
+    int livello, ondata, secondi, totale, durata, cooldownScaglione;
     boolean attivo, inOndata;
     UUID boss;
     Location zona, base;
     double vitaBase = 100;
     final BossBar barraBase = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.GREEN, BossBar.Overlay.NOTCHED_10);
     final Map<UUID, Long> scatti = new HashMap<>();
-    NamespacedKey specKey;
     long orologio;
     Extra extra;
 
@@ -88,7 +90,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         saveConfig();
     }
 
-    // ---------- ciclo principale, una volta al secondo ----------
     void tick() {
         Collection<? extends Player> online = Bukkit.getOnlinePlayers();
         if (!online.isEmpty()) extra.tick();
@@ -102,7 +103,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         if (!attivo) return;
         if (boss != null) {
             mostra("BOSS: " + BOSS[livello - 1], 1f);
-            if (++durata % 15 == 0 && mobs.size() < 24 && Bukkit.getEntity(boss) instanceof Mob capo) {
+            if (++durata % 15 == 0 && mobs.size() < 28 && Bukkit.getEntity(boss) instanceof Mob capo) {
                 EntityType[] scorta = {EntityType.HUSK, EntityType.BOGGED, EntityType.VEX};
                 for (int i = 0; i < Bukkit.getOnlinePlayers().size(); i++)
                     mobs.add(crea(capo.getLocation(), scorta[livello - 1]).getUniqueId());
@@ -110,17 +111,14 @@ public class UltimaAlba extends JavaPlugin implements Listener {
             insegui();
         } else if (inOndata) {
             durata++;
-            mostra("Livello " + livello + " - Ondata " + ondata + " | Nemici: " + mobs.size(),
-                    totale == 0 ? 0f : (float) mobs.size() / totale);
+            int rimasti = mobs.size() + scaglioni.stream().mapToInt(List::size).sum();
+            mostra("Livello " + livello + " - Ondata " + ondata + " | Nemici: " + rimasti,
+                    totale == 0 ? 0f : (float) rimasti / totale);
+            gestisciScaglioni();
             abilita();
             insegui();
-            if (mobs.isEmpty()) fineOndata();
-            else if (durata >= 600 && durata % 120 == 0) {
-                for (UUID id : mobs) {
-                    Entity x = Bukkit.getEntity(id);
-                    if (x != null && base != null) x.teleport(fronte(ThreadLocalRandom.current().nextInt(4)));
-                }
-            }
+            antiBugMob();
+            if (mobs.isEmpty() && scaglioni.isEmpty()) fineOndata();
         } else {
             secondi--;
             mostra(String.format("Prossima ondata (%d) tra %02d:%02d", ondata, secondi / 60, secondi % 60),
@@ -142,60 +140,78 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         Bukkit.getOnlinePlayers().forEach(p -> p.showTitle(t));
     }
 
-    // ---------- ondate ----------
     void avvia() {
         inOndata = true;
         durata = 0;
+        cooldownScaglione = 0;
         caduti.clear();
+        scaglioni.clear();
+        ultimaPos.clear();
+        tickBloccati.clear();
         zona = null;
         if (livello == 2) {
-            Player a = Bukkit.getOnlinePlayers().iterator().next();
-            zona = posizione(a);
+            Player p = Bukkit.getOnlinePlayers().iterator().next();
+            zona = posizione(p);
             annuncia("Zona contaminata!", "X " + zona.getBlockX() + " Z " + zona.getBlockZ());
         }
         List<Integer> lati = new ArrayList<>(List.of(0, 1, 2, 3));
         Collections.shuffle(lati);
-        lati = lati.subList(0, livello + 1);
+        lati = lati.subList(0, Math.min(4, livello + 1));
         String[] punti = {"Est", "Sud", "Ovest", "Nord"};
         Bukkit.broadcast(Component.text("Attacco da: " + String.join(", ", lati.stream().map(l -> punti[l]).toList()),
                 NamedTextColor.RED));
-        EntityType[][] tipi = {
-            {EntityType.HUSK},
-            {EntityType.CREEPER, EntityType.SPIDER, EntityType.BOGGED},
-            {EntityType.ENDERMAN, EntityType.VEX, EntityType.STRAY}
-        };
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            int quanti = Math.min(18, 5 + ondata + livello * 2);
-            for (int i = 0; i < quanti; i++) {
-                EntityType tipo = tipi[livello - 1][ThreadLocalRandom.current().nextInt(tipi[livello - 1].length)];
-                String spec = null;
-                if (ondata >= 2 && (i % 6 == 2 || i % 9 == 4)) {
-                    boolean primo = i % 6 == 2;
-                    String[][] nomi = {{"Urlatore", "Bestione"}, {"Tossico", "Guaritore"}, {"Saltatore", "Scudato"}};
-                    EntityType[][] basi = {{EntityType.HUSK, EntityType.HUSK}, {EntityType.SPIDER, EntityType.BOGGED},
-                            {EntityType.ENDERMAN, EntityType.STRAY}};
-                    spec = nomi[livello - 1][primo ? 0 : 1];
-                    tipo = basi[livello - 1][primo ? 0 : 1];
-                }
-                Mob m = crea(fronte(lati.get(i % lati.size())), tipo);
-                if (spec != null) m.getPersistentDataContainer().set(specKey, PersistentDataType.STRING, spec);
-                if ("Bestione".equals(spec)) {
-                    potenzia(m, Attribute.SCALE, 1.6);
-                    potenzia(m, Attribute.MAX_HEALTH, 3);
-                }
-                potenzia(m, Attribute.MAX_HEALTH, 1.3 + 0.12 * (ondata - 1));
-                potenzia(m, Attribute.ATTACK_DAMAGE, 1.2 + 0.08 * (ondata - 1));
-                AttributeInstance vita = m.getAttribute(Attribute.MAX_HEALTH);
-                if (vita != null) m.setHealth(vita.getValue());
-                if (livello == 1 && i % 5 == 1) potenzia(m, Attribute.MOVEMENT_SPEED, 1.4); // corridore
-                if (livello == 1 && i % 7 == 3) m.getEquipment().setChestplate(new ItemStack(Material.IRON_CHESTPLATE));
-                mobs.add(m.getUniqueId());
-                etichetta(m);
-            }
+
+        int players = Math.max(1, Bukkit.getOnlinePlayers().size());
+        int perBatch = Math.min(22, (8 + ondata * 2 + livello * 3) * Math.max(1, players / 2));
+        int numBatch = players >= 4 ? 4 : 3;
+        for (int b = 0; b < numBatch; b++) {
+            List<Integer> batch = new ArrayList<>();
+            for (int i = 0; i < perBatch; i++) batch.add(lati.get((i + b) % lati.size()));
+            scaglioni.add(batch);
         }
-        totale = mobs.size();
+        totale = perBatch * numBatch;
+        spawnaScaglione();
         extra.inizioOndata();
-        annuncia("ONDATA " + ondata, "Livello " + livello + ": " + NOMI[livello - 1]);
+        annuncia("ONDATA " + ondata, "Livello " + livello + ": " + NOMI[livello - 1] + " (" + numBatch + " scaglioni)");
+    }
+
+    void gestisciScaglioni() {
+        if (scaglioni.isEmpty()) return;
+        if (--cooldownScaglione <= 0 || mobs.size() <= 8) {
+            spawnaScaglione();
+            cooldownScaglione = 28;
+        }
+    }
+
+    void spawnaScaglione() {
+        List<Integer> batch = scaglioni.pollFirst();
+        if (batch == null) return;
+        EntityType[][] tipi = {
+                {EntityType.HUSK, EntityType.ZOMBIE},
+                {EntityType.CREEPER, EntityType.SPIDER, EntityType.BOGGED},
+                {EntityType.ENDERMAN, EntityType.VEX, EntityType.STRAY}
+        };
+        String[] magici = {"Necromante", "Mago del Vuoto", "Sciamano Tossico", "Sentinella Scudata"};
+        for (int i = 0; i < batch.size(); i++) {
+            int lato = batch.get(i);
+            EntityType tipo = tipi[livello - 1][ThreadLocalRandom.current().nextInt(tipi[livello - 1].length)];
+            Mob m = crea(fronte(lato), tipo);
+            String spec = null;
+            if (ondata >= 2 && i % 5 == 0) {
+                spec = magici[ThreadLocalRandom.current().nextInt(magici.length)];
+                m.getPersistentDataContainer().set(specKey, PersistentDataType.STRING, spec);
+            }
+            if ("Sentinella Scudata".equals(spec)) {
+                potenzia(m, Attribute.SCALE, 1.45);
+                potenzia(m, Attribute.MAX_HEALTH, 2.5);
+            }
+            potenzia(m, Attribute.MAX_HEALTH, 1.3 + 0.12 * (ondata - 1));
+            potenzia(m, Attribute.ATTACK_DAMAGE, 1.2 + 0.08 * (ondata - 1));
+            AttributeInstance vita = m.getAttribute(Attribute.MAX_HEALTH);
+            if (vita != null) m.setHealth(vita.getValue());
+            mobs.add(m.getUniqueId());
+            etichetta(m);
+        }
     }
 
     Mob crea(Location dove, EntityType tipo) {
@@ -204,8 +220,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         m.setPersistent(true);
         m.setRemoveWhenFarAway(false);
         if (m instanceof Zombie z) z.setAdult();
-        if (tipo == EntityType.BOGGED || tipo == EntityType.STRAY)
-            m.getEquipment().setHelmet(new ItemStack(Material.IRON_HELMET));
         return m;
     }
 
@@ -214,19 +228,21 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         World w = c.getWorld();
         if (w.getEnvironment() != World.Environment.NORMAL) return c.add(3, 0, 3);
         double a = ThreadLocalRandom.current().nextDouble(Math.PI * 2);
-        double r = ThreadLocalRandom.current().nextDouble(14, 26);
+        double r = ThreadLocalRandom.current().nextDouble(16, 30);
         int x = (int) Math.floor(c.getX() + Math.cos(a) * r);
         int z = (int) Math.floor(c.getZ() + Math.sin(a) * r);
         return w.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES).getLocation().add(0.5, 1, 0.5);
     }
 
-    Location fronte(int lato) { // 0 est, 1 sud, 2 ovest, 3 nord
+    Location fronte(int lato) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        double a = lato * Math.PI / 2 + r.nextDouble(-0.3, 0.3);
-        double d = r.nextDouble(30, 40);
+        double a = lato * Math.PI / 2 + r.nextDouble(-0.28, 0.28);
+        double d = r.nextDouble(48, 72);
         int x = (int) Math.floor(base.getX() + Math.cos(a) * d);
         int z = (int) Math.floor(base.getZ() + Math.sin(a) * d);
-        return base.getWorld().getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES).getLocation().add(0.5, 1, 0.5);
+        Location cand = base.getWorld().getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES).getLocation().add(0.5, 1, 0.5);
+        if (cand.distanceSquared(base) < 18 * 18) return cand.add(Math.cos(a) * 35, 0, Math.sin(a) * 35);
+        return cand;
     }
 
     void atmosfera(boolean notte) {
@@ -236,19 +252,16 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         w.setStorm(notte);
         w.setThundering(notte);
         for (Player p : w.getPlayers()) {
-            p.setViewDistance(notte ? 5 : w.getViewDistance());
+            p.setViewDistance(notte ? 6 : w.getViewDistance());
             if (!notte) continue;
             Location l = p.getLocation().add(0, 3, 0);
-            p.spawnParticle(Particle.CRIMSON_SPORE, l, 120, 10, 5, 10);
-            p.spawnParticle(Particle.WHITE_ASH, l, 120, 10, 5, 10);
-            p.spawnParticle(Particle.SNOWFLAKE, l, 60, 10, 5, 10, 0.01);
-            p.spawnParticle(Particle.ASH, l, 200, 16, 7, 16);
-            p.spawnParticle(Particle.LARGE_SMOKE, l.clone().subtract(0, 2, 0), 12, 14, 1, 14, 0.005);
-            p.spawnParticle(Particle.SMALL_FLAME, l, 5, 12, 3, 12, 0.02);
+            p.spawnParticle(Particle.CRIMSON_SPORE, l, 80, 10, 5, 10);
+            p.spawnParticle(Particle.WHITE_ASH, l, 70, 10, 5, 10);
+            p.spawnParticle(Particle.ASH, l, 120, 16, 7, 16);
         }
     }
 
-    void confine() { // nessun limite di mappa
+    void confine() {
         if (base != null) base.getWorld().getWorldBorder().reset();
     }
 
@@ -263,26 +276,54 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         for (UUID id : tutti) {
             if (!(Bukkit.getEntity(id) instanceof Mob m)) continue;
             etichetta(m);
-            if (mobs.size() <= 3) m.setGlowing(true); // così trovi gli ultimi
-            if (base != null && base.getWorld().equals(m.getWorld())
-                    && m.getWorld().getPlayers().stream().noneMatch(p -> p.getGameMode() != GameMode.SPECTATOR
-                    && p.getLocation().distanceSquared(m.getLocation()) < 100)) {
+            if (mobs.size() <= 3 && scaglioni.isEmpty()) m.setGlowing(true);
+            Player vicino = m.getWorld().getPlayers().stream()
+                    .filter(p -> p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE)
+                    .filter(p -> p.getLocation().distanceSquared(m.getLocation()) <= 18 * 18)
+                    .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(m.getLocation())))
+                    .orElse(null);
+            if (vicino != null) {
+                m.setTarget(vicino);
+            } else if (base != null && base.getWorld().equals(m.getWorld())) {
                 m.setTarget(null);
                 if (m instanceof Vex)
-                    m.setVelocity(base.toVector().subtract(m.getLocation().toVector()).normalize().multiply(0.3));
-                else m.getPathfinder().moveTo(base);
+                    m.setVelocity(base.toVector().subtract(m.getLocation().toVector()).normalize().multiply(0.35));
+                else m.getPathfinder().moveTo(base, 1.15);
+            }
+        }
+    }
+
+    void antiBugMob() {
+        for (UUID id : new ArrayList<>(mobs)) {
+            if (!(Bukkit.getEntity(id) instanceof Mob m)) {
+                mobs.remove(id);
                 continue;
             }
-            if (m.getTarget() instanceof Player) continue;
-            m.getWorld().getPlayers().stream()
-                    .filter(p -> p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE)
-                    .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(m.getLocation())))
-                    .ifPresent(m::setTarget);
+            if (!m.isValid() || m.isDead()) {
+                mobs.remove(id);
+                continue;
+            }
+            Location prev = ultimaPos.get(id);
+            if (prev == null || !prev.getWorld().equals(m.getWorld()) || prev.distanceSquared(m.getLocation()) > 1.44) {
+                ultimaPos.put(id, m.getLocation().clone());
+                tickBloccati.put(id, 0);
+            } else {
+                int stuck = tickBloccati.getOrDefault(id, 0) + 1;
+                tickBloccati.put(id, stuck);
+                if (stuck >= 8 && base != null && base.getWorld().equals(m.getWorld())) {
+                    Location rescue = fronte(ThreadLocalRandom.current().nextInt(4));
+                    m.teleport(rescue);
+                    ultimaPos.put(id, rescue.clone());
+                    tickBloccati.put(id, 0);
+                }
+            }
         }
     }
 
     void fineOndata() {
         inOndata = false;
+        ultimaPos.clear();
+        tickBloccati.clear();
         annuncia("Fine ondata " + ondata, "Sei sopravvissuto!");
         rifornimento();
         ondata++;
@@ -304,6 +345,9 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         List<UUID> tutti = new ArrayList<>(mobs);
         if (boss != null) tutti.add(boss);
         mobs.clear();
+        scaglioni.clear();
+        ultimaPos.clear();
+        tickBloccati.clear();
         boss = null;
         inOndata = false;
         zona = null;
@@ -313,10 +357,11 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         }
     }
 
-    // ---------- eventi ----------
     @EventHandler
     public void morte(EntityDeathEvent e) {
         UUID id = e.getEntity().getUniqueId();
+        ultimaPos.remove(id);
+        tickBloccati.remove(id);
         if (id.equals(boss)) {
             boss = null;
             vinto();
@@ -325,11 +370,12 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         }
         if (!e.getEntity().getPersistentDataContainer().has(mobKey)) return;
         if (livello > 1 && ThreadLocalRandom.current().nextDouble() < 0.2) e.getDrops().add(materiale(1));
-        if ("Tossico".equals(e.getEntity().getPersistentDataContainer().get(specKey, PersistentDataType.STRING))) {
+        String spec = e.getEntity().getPersistentDataContainer().get(specKey, PersistentDataType.STRING);
+        if ("Sciamano Tossico".equals(spec)) {
             AreaEffectCloud n = e.getEntity().getWorld().spawn(e.getEntity().getLocation(), AreaEffectCloud.class);
-            n.setRadius(3f);
-            n.setDuration(120);
-            n.addCustomEffect(new PotionEffect(PotionEffectType.POISON, 80, 0), true);
+            n.setRadius(3.5f);
+            n.setDuration(140);
+            n.addCustomEffect(new PotionEffect(PotionEffectType.POISON, 80, 1), true);
         }
         Player k = e.getEntity().getKiller();
         if (k != null) uccisione(k);
@@ -345,7 +391,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-    public void caricati(EntitiesLoadEvent e) { // rimuove mob rimasti da ondate vecchie
+    public void caricati(EntitiesLoadEvent e) {
         for (Entity x : e.getEntities())
             if (x.getPersistentDataContainer().has(mobKey) && !mobs.contains(x.getUniqueId())
                     && !x.getUniqueId().equals(boss)) x.remove();
@@ -369,9 +415,10 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         if (!d.getPersistentDataContainer().has(mobKey)) return;
         if (livello == 1 && (infezione(p) > 0 || ThreadLocalRandom.current().nextDouble() < 0.25))
             infetta(p, Math.min(100, infezione(p) + 10));
-        if (livello == 2 && !"tuta".equals(id(p.getInventory().getChestplate())))
+        if (livello == 2 && !"tuta".equals(id(p.getInventory().getChestplate())) && !"corazza_assalto".equals(id(p.getInventory().getChestplate())))
             p.addPotionEffect(new PotionEffect(PotionEffectType.POISON, 80, 0));
-        if (livello == 3 && !"stivali".equals(id(p.getInventory().getBoots())) && ThreadLocalRandom.current().nextDouble() < 0.2)
+        if (livello == 3 && !"stivali".equals(id(p.getInventory().getBoots())) && !"stivali_alieno".equals(id(p.getInventory().getBoots()))
+                && ThreadLocalRandom.current().nextDouble() < 0.2)
             p.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 40, 0));
     }
 
@@ -402,7 +449,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         if (!id.matches("chiave\\d")) return;
         e.setCancelled(true);
         if (!attivo || inOndata || boss != null || !id.equals("chiave" + livello)) {
-            p.sendMessage("Ora non puoi evocare questo boss (serve il livello giusto, tra un'ondata e l'altra).");
+            p.sendMessage("Ora non puoi evocare questo boss.");
             return;
         }
         int minime = getConfig().getInt("ondate-boss", 8);
@@ -435,6 +482,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
     }
 
     void vinto() {
+        Bukkit.getOnlinePlayers().forEach(p -> dato(p, "maestria", maestria(p) + 1));
         ItemStack premio = new ItemStack(livello == 1 ? Material.IRON_SWORD : Material.DIAMOND_SWORD);
         ItemMeta meta = premio.getItemMeta();
         meta.displayName(Component.text("Lama dell'Alba " + livello, NamedTextColor.GOLD));
@@ -456,7 +504,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         salva();
     }
 
-    // ---------- vita, infezione, zone, rifornimenti ----------
     void etichetta(Mob m) {
         AttributeInstance a = m.getAttribute(Attribute.MAX_HEALTH);
         if (a == null) return;
@@ -490,17 +537,12 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         }
     }
 
-    int infezione(Player p) {
-        return p.getPersistentDataContainer().getOrDefault(idKey, PersistentDataType.INTEGER, 0);
-    }
-
-    void infetta(Player p, int quanto) {
-        p.getPersistentDataContainer().set(idKey, PersistentDataType.INTEGER, quanto);
-    }
+    int infezione(Player p) { return p.getPersistentDataContainer().getOrDefault(idKey, PersistentDataType.INTEGER, 0); }
+    void infetta(Player p, int quanto) { p.getPersistentDataContainer().set(idKey, PersistentDataType.INTEGER, quanto); }
+    int maestria(Player p) { return dato(p, "maestria"); }
 
     void effetti() {
-        if (zona != null)
-            zona.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, zona, 150, 5, 1.5, 5);
+        if (zona != null) zona.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, zona, 120, 5, 1.5, 5);
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
             int i = infezione(p);
@@ -510,8 +552,9 @@ public class UltimaAlba extends JavaPlugin implements Listener {
                 p.sendActionBar(Component.text("Infezione " + i + "%", NamedTextColor.DARK_GREEN));
                 if (i == 100) p.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 60, 0));
             }
+            String petto = id(p.getInventory().getChestplate());
             if (zona != null && p.getWorld().equals(zona.getWorld()) && p.getLocation().distance(zona) < 8
-                    && !"tuta".equals(id(p.getInventory().getChestplate())))
+                    && !"tuta".equals(petto) && !"corazza_assalto".equals(petto) && !"corazza_aliena".equals(petto))
                 p.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 60, 0));
         }
     }
@@ -531,7 +574,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         Bukkit.broadcast(Component.text("Rifornimento in X " + b.getX() + " Y " + b.getY() + " Z " + b.getZ(), NamedTextColor.AQUA));
     }
 
-    // ---------- generatore ----------
     void difendi() {
         orologio++;
         if (base == null) return;
@@ -578,11 +620,8 @@ public class UltimaAlba extends JavaPlugin implements Listener {
 
     boolean isBase(Block b) { return base != null && b.getLocation().equals(base); }
 
-    @EventHandler
-    public void rotto(BlockBreakEvent e) { if (isBase(e.getBlock())) e.setCancelled(true); }
-
-    @EventHandler
-    public void cambiato(EntityChangeBlockEvent e) { if (isBase(e.getBlock())) e.setCancelled(true); }
+    @EventHandler public void rotto(BlockBreakEvent e) { if (isBase(e.getBlock())) e.setCancelled(true); }
+    @EventHandler public void cambiato(EntityChangeBlockEvent e) { if (isBase(e.getBlock())) e.setCancelled(true); }
 
     @EventHandler
     public void esplosione(EntityExplodeEvent e) {
@@ -604,53 +643,43 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         vitaBase = Math.min(100, vitaBase + 10);
     }
 
-    // ---------- mob speciali ----------
     void abilita() {
         if (boss != null) return;
         for (UUID id : new ArrayList<>(mobs)) {
             if (!(Bukkit.getEntity(id) instanceof Mob m)) continue;
             String spec = m.getPersistentDataContainer().get(specKey, PersistentDataType.STRING);
             if (spec == null) continue;
-            if (spec.equals("Urlatore") && durata % 10 == 0 && mobs.size() < 60) {
+            if ("Necromante".equals(spec) && durata % 10 == 0 && mobs.size() < 70) {
                 for (int i = 0; i < 2; i++) {
-                    mobs.add(crea(m.getLocation(), EntityType.HUSK).getUniqueId());
+                    mobs.add(crea(m.getLocation(), EntityType.SKELETON).getUniqueId());
                     totale++;
                 }
-            } else if (spec.equals("Guaritore") && durata % 4 == 0) {
+            } else if ("Mago del Vuoto".equals(spec) && durata % 6 == 0 && m.getTarget() instanceof Player p) {
+                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1));
+                p.setVelocity(m.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(0.45).setY(0.25));
+            } else if ("Sciamano Tossico".equals(spec) && durata % 5 == 0) {
                 for (Entity x : m.getNearbyEntities(6, 4, 6))
                     if (x instanceof Mob a && mobs.contains(a.getUniqueId()))
                         a.setHealth(Math.min(a.getHealth() + 4, a.getAttribute(Attribute.MAX_HEALTH).getValue()));
-            } else if (spec.equals("Saltatore") && durata % 8 == 0 && m.getTarget() instanceof Player p) {
-                Location dietro = p.getLocation().subtract(p.getLocation().getDirection().setY(0).multiply(2));
-                if (dietro.getBlock().isPassable()) m.teleport(dietro);
             }
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void speciali(EntityDamageByEntityEvent e) {
-        if ("Scudato".equals(e.getEntity().getPersistentDataContainer().get(specKey, PersistentDataType.STRING)))
+        if ("Sentinella Scudata".equals(e.getEntity().getPersistentDataContainer().get(specKey, PersistentDataType.STRING)))
             e.setDamage(e.getDamage() * 0.5);
         if (e.getEntity().getUniqueId().equals(boss)) e.setDamage(e.getDamage() * 0.5);
-        if (e.getEntity() instanceof Player p
-                && "Bestione".equals(e.getDamager().getPersistentDataContainer().get(specKey, PersistentDataType.STRING)))
-            p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1));
         if (e.getDamager() instanceof Player p)
-            e.setDamage(e.getDamage() * (1 + 0.1 * dato(p, "forza")));
+            e.setDamage(e.getDamage() * (1 + 0.1 * dato(p, "forza") + 0.05 * maestria(p)));
     }
 
-    // ---------- abilità del player ----------
-    int dato(Player p, String n) {
-        return p.getPersistentDataContainer().getOrDefault(new NamespacedKey(this, "s_" + n), PersistentDataType.INTEGER, 0);
-    }
-
-    void dato(Player p, String n, int v) {
-        p.getPersistentDataContainer().set(new NamespacedKey(this, "s_" + n), PersistentDataType.INTEGER, v);
-    }
+    int dato(Player p, String n) { return p.getPersistentDataContainer().getOrDefault(new NamespacedKey(this, "s_" + n), PersistentDataType.INTEGER, 0); }
+    void dato(Player p, String n, int v) { p.getPersistentDataContainer().set(new NamespacedKey(this, "s_" + n), PersistentDataType.INTEGER, v); }
 
     void applica(Player p) {
         AttributeInstance a = p.getAttribute(Attribute.MAX_HEALTH);
-        if (a != null) a.setBaseValue(20 + 2 * dato(p, "vita"));
+        if (a != null) a.setBaseValue(20 + 2 * dato(p, "vita") + 2 * maestria(p));
         p.setWalkSpeed(0.2f * (1 + 0.06f * dato(p, "velocita")));
     }
 
@@ -676,11 +705,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
             dato(p, "punti", dato(p, "punti") - 1);
             applica(p);
         }
-        p.sendMessage("Punti: " + dato(p, "punti") + " (usa /apo skill <nome>, massimo 5)");
-        String[] info = {"+10% danni", "+1 cuore", "+6% velocità", "cura a ogni uccisione",
-                "abbassati e premi F per scattare"};
-        for (int i = 0; i < nomi.size(); i++)
-            p.sendMessage("- " + nomi.get(i) + " " + dato(p, nomi.get(i)) + "/5: " + info[i]);
+        p.sendMessage("Punti: " + dato(p, "punti") + " | Maestria: " + maestria(p));
     }
 
     @EventHandler
@@ -706,7 +731,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         extra.dono(p);
     }
 
-    // ---------- menu ----------
     static final List<String> OGGETTI = List.of("tessuto", "frammento", "circuito", "antidoto", "nucleo",
             "radiofaro", "siringa", "medikit", "granata", "tuta", "lama", "stivali", "plasma");
 
@@ -733,8 +757,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         final String pagina;
         Inventory inv;
         Menu(String pagina) { this.pagina = pagina; }
-        @Override
-        public Inventory getInventory() { return inv; }
+        @Override public Inventory getInventory() { return inv; }
     }
 
     void bottone(Menu m, int slot, ItemStack icona, String nome, String azione, String... righe) {
@@ -762,10 +785,10 @@ public class UltimaAlba extends JavaPlugin implements Listener {
                         Material.REDSTONE, Material.ENDER_PEARL};
                 for (int i = 0; i < nomi.length; i++)
                     bottone(m, 11 + i, icone[i], nomi[i] + " " + dato(p, nomi[i]) + "/5", "skill " + nomi[i],
-                            info[i], "Punti disponibili: " + dato(p, "punti"), "Clicca per potenziare");
+                            info[i], "Punti: " + dato(p, "punti"), "Maestria: " + maestria(p));
             }
             case "oggetti" -> {
-                for (int i = 0; i < OGGETTI.size(); i++)
+                for (int i = 0; i < OGGETTI.size() && i < 26; i++)
                     bottone(m, i, nuovo(OGGETTI.get(i)), OGGETTI.get(i), "dai " + OGGETTI.get(i), "Clicca per riceverlo");
             }
             default -> {
@@ -823,7 +846,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         if (e.getInventory().getHolder() instanceof Menu) e.setCancelled(true);
     }
 
-    // ---------- oggetti e crafting ----------
     ItemStack oggetto(Material m, String id, String nome) {
         ItemStack i = new ItemStack(m);
         ItemMeta meta = i.getItemMeta();
@@ -851,14 +873,6 @@ public class UltimaAlba extends JavaPlugin implements Listener {
         return oggetto(Material.RECOVERY_COMPASS, "chiave3", "Radiofaro");
     }
 
-    void ricetta(String nome, ItemStack risultato, int l, int quanti, Material base) {
-        ShapelessRecipe r = new ShapelessRecipe(new NamespacedKey(this, nome), risultato);
-        for (int i = 0; i < quanti; i++) r.addIngredient(new RecipeChoice.ExactChoice(materiale(l)));
-        r.addIngredient(base);
-        Bukkit.addRecipe(r);
-    }
-
-    // ---------- comando ----------
     @Override
     public boolean onCommand(CommandSender s, Command c, String label, String[] args) {
         if (args.length == 0 && s instanceof Player p) {
@@ -885,7 +899,7 @@ public class UltimaAlba extends JavaPlugin implements Listener {
             case "dai" -> {
                 ItemStack i = args.length > 1 ? nuovo(args[1].toLowerCase(Locale.ROOT)) : null;
                 if (!(s instanceof Player p) || i == null) {
-                    s.sendMessage("Uso: /apo dai <" + String.join("|", OGGETTI) + "|" + String.join("|", Extra.NUOVI) + "> [quantità]");
+                    s.sendMessage("Uso: /apo dai <oggetto> [quantità]");
                     return true;
                 }
                 if (args.length > 2 && args[2].matches("\\d{1,2}")) i.setAmount(Math.max(1, Integer.parseInt(args[2])));
@@ -925,20 +939,9 @@ public class UltimaAlba extends JavaPlugin implements Listener {
                 salva();
                 s.sendMessage("Progresso azzerato.");
             }
-            case "stato" -> s.sendMessage("Livello " + livello + "/3 (" + NOMI[livello - 1] + "), ondata " + ondata
-                    + ", " + (!attivo ? "fermo" : boss != null ? "boss in corso" : inOndata
-                    ? "nemici rimasti: " + mobs.size() : "prossima tra " + secondi / 60 + " min " + secondi % 60 + " s"));
-            case "crafting" -> s.sendMessage("Crea il Tavolo Apocalittico (crafting table + 2 ferro + carbone): le ricette sono lì e nel menu /apo.");
-            default -> s.sendMessage("""
-                    ULTIMA ALBA - Sopravvivi alle ondate, raccogli i materiali lasciati dai mob,
-                    crea l'oggetto del boss (tasto destro tra due ondate) e sconfiggilo per salire di livello.
-                    Livelli: Zombie, Radioattivi (usa la tuta), Alieni.
-                    /apo stato - progresso
-                    /apo crafting - ricette
-                    /apo skill - abilità (1 punto ogni 10 uccisioni; morendo si azzerano)
-                    Generatore: ripara con click destro e un lingotto di ferro
-                    /apo base - piazza il generatore (operatori)
-                    Operatori: /apo start, stop, ora (ondata subito), reset""");
+            case "stato" -> s.sendMessage("Livello " + livello + "/3 (" + NOMI[livello - 1] + "), ondata " + ondata);
+            case "crafting" -> s.sendMessage("Usa il Tavolo Apocalittico o /apo per il menu.");
+            default -> s.sendMessage("Comandi: /apo, /apo base, /apo start, /apo ora, /apo dai, /apo skill");
         }
         return true;
     }
